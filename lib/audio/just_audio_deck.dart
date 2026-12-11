@@ -60,6 +60,8 @@ class JustAudioDeck implements AudioDeck {
   bool get playing => _player.playing;
   @override
   double get maxVolume => 1;
+  @override
+  double sliderLevel(double volume) => volume;
 
   @override
   Future<void> setQueue(
