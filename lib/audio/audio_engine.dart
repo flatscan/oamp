@@ -120,6 +120,11 @@ abstract class AudioDeck {
   /// quiet tracks.
   double get maxVolume;
 
+  /// The linear level for the listener's volume slider at [volume] (0 to
+  /// 1). Each deck keeps the slider feeling the way its platform always
+  /// has; ReplayGain, ducking and fades are applied linearly on top.
+  double sliderLevel(double volume);
+
   /// Loads [uris] paused at [initialIndex], [initialPosition] into it.
   Future<void> setQueue(
     List<Uri> uris, {
@@ -143,6 +148,9 @@ abstract class AudioDeck {
   Future<void> next();
   Future<void> previous();
   Future<void> setRepeatMode(PlaybackRepeat mode);
+
+  /// Sets the output level as a linear amplitude factor: 0.5 is about
+  /// 6 dB down, 2 about 6 dB up.
   Future<void> setVolume(double volume);
   Future<void> setGapless(bool enabled);
   Future<void> dispose();
@@ -398,7 +406,7 @@ class MixingEngine implements AudioEngine {
   }
 
   double _level(AudioDeck deck, int? index, double fade) {
-    var level = _volume * _duck * _gain(index) * fade;
+    var level = deck.sliderLevel(_volume) * _duck * _gain(index) * fade;
     // A deck that can't boost (Android's player) would cut every positive
     // gain off at normal volume; lower everything instead so tracks keep
     // their levels relative to each other.

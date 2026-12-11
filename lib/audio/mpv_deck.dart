@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:media_kit/media_kit.dart';
 
@@ -41,8 +42,13 @@ class MpvDeck implements AudioDeck {
     ]);
   }
 
-  /// mpv's volume runs to 100 for unity gain; up to [maxVolume] x 100 is
-  /// allowed for ReplayGain boosts.
+  /// mpv's volume runs to 100 for unity gain, and up to this for
+  /// ReplayGain boosts.
+  ///
+  /// mpv's volume is not linear: it cubes volume / 100 to get the
+  /// amplitude, so 50 is 1/8 (-18 dB) and 200 is 8 (+18 dB). [setVolume]
+  /// takes a linear level and converts it, so a track tagged -6 dB really
+  /// plays 6 dB down rather than 18.
   static const _volumeMax = 200;
 
   final Player _player;
@@ -118,7 +124,18 @@ class MpvDeck implements AudioDeck {
   @override
   bool get playing => _player.state.playing;
   @override
-  double get maxVolume => _volumeMax / 100;
+  double get maxVolume => math.pow(_volumeMax / 100, 3).toDouble();
+
+  /// The slider has always set mpv's volume directly, so it keeps mpv's
+  /// cubic feel: the same slider position sounds the same as before.
+  @override
+  double sliderLevel(double volume) => math.pow(volume, 3).toDouble();
+
+  /// mpv's volume property for a linear amplitude [level].
+  static double mpvVolume(double level) =>
+      (100 * math.pow(math.max(level, 0), 1 / 3))
+          .clamp(0, _volumeMax)
+          .toDouble();
 
   @override
   Future<void> setQueue(
@@ -238,8 +255,7 @@ class MpvDeck implements AudioDeck {
   }
 
   @override
-  Future<void> setVolume(double volume) =>
-      _player.setVolume((volume * 100).clamp(0, _volumeMax).toDouble());
+  Future<void> setVolume(double volume) => _player.setVolume(mpvVolume(volume));
 
   @override
   Future<void> setGapless(bool enabled) async {
