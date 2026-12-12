@@ -62,6 +62,11 @@ class FakeDeck implements AudioDeck {
   @override
   double maxVolume = 2;
 
+  /// How the deck curves the listener's slider; linear unless set.
+  double Function(double) slider = (v) => v;
+  @override
+  double sliderLevel(double volume) => slider(volume);
+
   @override
   Future<void> setQueue(
     List<Uri> uris, {
@@ -216,6 +221,20 @@ void main() {
       expect(decks[0].volume, closeTo(1.2, 1e-9));
     },
   );
+
+  test('a deck with a curved slider still gets ReplayGain linearly', () async {
+    for (final d in decks) {
+      d.slider = (v) => v * v * v;
+    }
+    info.gains = {0: 0.5, 1: 2};
+    await engine.setVolume(0.5);
+    await engine.setQueue(uris);
+    // The slider sets 1/8; the track's gain halves that, no more.
+    expect(decks[0].volume, closeTo(0.125 * 0.5, 1e-9));
+    await decks[0].next();
+    await settle();
+    expect(decks[0].volume, closeTo(0.125 * 2, 1e-9));
+  });
 
   test('a range of entries goes in one call', () async {
     await engine.setQueue(uris);

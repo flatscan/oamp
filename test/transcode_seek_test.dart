@@ -430,6 +430,8 @@ class FakeDeck implements AudioDeck {
       _state.add(EngineState(playing: playing, currentIndex: index));
 
   @override
+  double sliderLevel(double volume) => volume;
+  @override
   Stream<EngineState> get stateStream => _state.stream;
   @override
   Stream<Object> get errors => const Stream.empty();

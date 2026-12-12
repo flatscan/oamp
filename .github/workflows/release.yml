@@ -111,6 +111,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # The windows-2025-vs2026 runner image (December 2026) dropped unzip,
+      # which flutter-action needs to unpack the SDK.
+      - name: Make unzip available
+        shell: pwsh
+        run: if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip -y --no-progress }
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
