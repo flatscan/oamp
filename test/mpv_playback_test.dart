@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -170,5 +171,79 @@ void main() {
     },
     skip: !hasMpv,
     timeout: const Timeout(Duration(seconds: 40)),
+  );
+
+  test(
+    'a player whose event loop stops is replaced and carries on',
+    () async {
+      MpvDeck.watchdogTick = const Duration(milliseconds: 300);
+      MpvDeck.stallAfter = const Duration(seconds: 2);
+      addTearDown(() {
+        MpvDeck.watchdogTick = const Duration(seconds: 2);
+        MpvDeck.stallAfter = const Duration(seconds: 6);
+      });
+      final d = deck();
+      final states = <EngineState>[];
+      d.stateStream.listen(states.add);
+      await d.setQueue(files);
+      await d.play();
+      await waitFor(
+        () => d.position > const Duration(milliseconds: 500),
+        const Duration(seconds: 10),
+      );
+
+      // media_kit waits for each property observer before it handles the
+      // next event, so one that never finishes stops its event loop, as
+      // happened on Windows: mpv plays on, nothing more is heard, and
+      // every command after waits forever.
+      final stuck = d.player;
+      await (stuck.platform as NativePlayer).observeProperty(
+        'time-pos',
+        (_) => Completer<void>().future,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final frozenAt = d.position;
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(d.position, frozenAt, reason: 'the event loop is stuck');
+
+      // Buttons still reach mpv meanwhile.
+      await d.pause().timeout(const Duration(seconds: 2));
+      final mpv = stuck.platform as NativePlayer;
+      expect(await mpv.getProperty('pause'), 'yes');
+      await d.play().timeout(const Duration(seconds: 2));
+
+      // mpv plays on unheard, so the player is replaced.
+      await waitFor(() => d.recoveries > 0, const Duration(seconds: 8));
+      expect(d.recoveries, 1);
+      expect(identical(d.player, stuck), isFalse);
+
+      // The fresh one picks up where mpv had got to, still playing.
+      await waitFor(
+        () => d.position > frozenAt + const Duration(seconds: 1),
+        const Duration(seconds: 8),
+      );
+      expect(d.position, greaterThan(frozenAt + const Duration(seconds: 1)));
+      expect(d.currentIndex, 0);
+      expect(d.playing, isTrue);
+
+      // A pause holds in the fresh one.
+      await d.pause().timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final pausedAt = d.position;
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(d.position, pausedAt);
+      expect(d.playing, isFalse);
+
+      // And it answers buttons again.
+      await d.play().timeout(const Duration(seconds: 2));
+      await d.next().timeout(const Duration(seconds: 2));
+      await waitFor(() => d.currentIndex == 1, const Duration(seconds: 5));
+      expect(d.currentIndex, 1);
+      expect(d.playing, isTrue);
+      expect(d.recoveries, 1, reason: 'a healthy player is left alone');
+      await d.dispose();
+    },
+    skip: !hasMpv,
+    timeout: const Timeout(Duration(seconds: 60)),
   );
 }
